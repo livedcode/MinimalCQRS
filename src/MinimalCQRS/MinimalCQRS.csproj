@@ -1,0 +1,33 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<!-- Multi-target -->
+		<TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+
+		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+		<PackageId>MinimalCQRS</PackageId>
+		<Version>1.0.0</Version>
+		<Authors>livedcode</Authors>
+
+		<Description>A lightweight CQRS library for .NET. Supports Commands, Queries, Dispatchers, and Vertical Slice examples.</Description>
+		<PackageTags>CQRS;Commands;Queries;Dispatcher;VerticalSlice</PackageTags>
+		<RepositoryUrl>https://github.com/livedcode/MinimalCQRS</RepositoryUrl>
+		<RepositoryType>git</RepositoryType>
+
+		<!-- NuGet Documentation -->
+		<PackageReadmeFile>README.md</PackageReadmeFile>
+		<PackageLicenseFile>LICENSE</PackageLicenseFile>
+
+		<!-- Symbols -->
+		<IncludeSymbols>true</IncludeSymbols>
+		<SymbolPackageFormat>snupkg</SymbolPackageFormat>
+		
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<None Include="README.md" Pack="true" PackagePath="" />
+		<None Include="LICENSE" Pack="true" PackagePath="" />
+	</ItemGroup>
+</Project>
