@@ -1,124 +1,92 @@
-﻿using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
-using MinimalCQRS.Commands;
+using MinimalCQRS.DependencyInjection;
 using MinimalCQRS.Execution;
-using MinimalCQRS.Queries;
-using Xunit;
+using MinimalCQRS.Validation;
+using MinimalCQRS.Tests.Doubles;
 
 namespace MinimalCQRS.Tests;
 
-public class DispatcherTests
+public sealed class DispatcherTests
 {
-
-    // ------------------------------
-    // COMMAND WITHOUT RETURN
-    // ------------------------------
     [Fact]
-    public async Task SendAsync_VoidCommand_Should_Invoke_Handler()
+    public async Task SendAsync_NoResult_InvokesHandler()
     {
         var services = new ServiceCollection();
-        services.AddScoped<IDispatcher, Dispatcher>();
-        services.AddScoped<ICommandHandler<TestLogCommand>, TestLogCommandHandler>();
+        services.AddMinimalCqrs(typeof(TestMarker).Assembly);
 
-        var provider = services.BuildServiceProvider();
-
+        await using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         var dispatcher = scope.ServiceProvider.GetRequiredService<IDispatcher>();
 
-        TestLogCommandHandler.LastMessage = null;
+        PingHandler.CallCount = 0;
+        await dispatcher.SendAsync(new PingCommand { Message = "hi" });
 
-        await dispatcher.SendAsync(new TestLogCommand { Message = "Hello" });
-
-        Assert.Equal("Hello", TestLogCommandHandler.LastMessage);
+        Assert.Equal(1, PingHandler.CallCount);
     }
 
-    // ------------------------------
-    // COMMAND WITH RETURN
-    // ------------------------------
     [Fact]
-    public async Task SendAsync_CommandWithReturn_Should_Return_Id()
+    public async Task SendAsync_WithResult_ReturnsExpectedResult()
     {
         var services = new ServiceCollection();
-        services.AddScoped<IDispatcher, Dispatcher>();
-        services.AddScoped<ICommandHandler<TestCreateItemCommand, int>, TestCreateItemHandler>();
+        services.AddMinimalCqrs(typeof(TestMarker).Assembly);
 
-        var provider = services.BuildServiceProvider();
-
+        await using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         var dispatcher = scope.ServiceProvider.GetRequiredService<IDispatcher>();
 
-        var id = await dispatcher.SendAsync(new TestCreateItemCommand { Name = "ABC" });
-
-        Assert.Equal(42, id);
+        var sum = await dispatcher.SendAsync(new AddCommand { A = 2, B = 3 });
+        Assert.Equal(5, sum);
     }
 
-    // ------------------------------
-    // QUERY
-    // ------------------------------
     [Fact]
-    public async Task QueryAsync_Should_Return_Query_Result()
+    public async Task SendAsync_InvalidCommand_ThrowsCommandValidationException_AndDoesNotInvokeHandler()
     {
         var services = new ServiceCollection();
-        services.AddScoped<IDispatcher, Dispatcher>();
-        services.AddScoped<IQueryHandler<TestGetItemQuery, string>, TestGetItemHandler>();
+        services.AddMinimalCqrs(typeof(TestMarker).Assembly);
 
-        var provider = services.BuildServiceProvider();
-
+        await using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
         var dispatcher = scope.ServiceProvider.GetRequiredService<IDispatcher>();
 
-        var result = await dispatcher.QueryAsync(new TestGetItemQuery { Id = 5 });
+        FailingHandler.CallCount = 0;
 
-        Assert.Equal("Item-5", result);
+        var ex = await Assert.ThrowsAsync<CommandValidationException>(
+            () => dispatcher.SendAsync(new FailingCommand { Value = -1 }));
+
+        Assert.Contains("Value must be >= 0.", ex.Errors);
+        Assert.Contains("Second validator fired.", ex.Errors);
+        Assert.True(ex.Errors.Count >= 2);
+
+        Assert.Equal(0, FailingHandler.CallCount);
     }
 
-    // ------------------------------
-    // TEST TYPES
-    // ------------------------------
-
-    // COMMAND WITHOUT RETURN
-    private sealed class TestLogCommand : ICommand
+    [Fact]
+    public async Task QueryAsync_ReturnsExpectedResult()
     {
-        public string Message { get; init; } = string.Empty;
+        var services = new ServiceCollection();
+        services.AddMinimalCqrs(typeof(TestMarker).Assembly);
+
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<IDispatcher>();
+
+        var result = await dispatcher.QueryAsync(new GetGreetingQuery { Name = "Song" });
+        Assert.Equal("Hello, Song!", result);
     }
 
-    private sealed class TestLogCommandHandler : ICommandHandler<TestLogCommand>
+    [Fact]
+    public async Task SendAsync_WithoutRegisteredHandler_Throws()
     {
-        public static string? LastMessage { get; set; }
+        var services = new ServiceCollection();
+        services.AddScoped<IDispatcher, Dispatcher>(); // only dispatcher, no scan
 
-        public Task HandleAsync(TestLogCommand cmd, CancellationToken ct = default)
-        {
-            LastMessage = cmd.Message;
-            return Task.CompletedTask;
-        }
-    }
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<IDispatcher>();
 
-    // COMMAND WITH RETURN
-    private sealed class TestCreateItemCommand : ICommand<int>
-    {
-        public string Name { get; init; } = string.Empty;
-    }
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => dispatcher.SendAsync(new PingCommand()));
 
-    private sealed class TestCreateItemHandler : ICommandHandler<TestCreateItemCommand, int>
-    {
-        public Task<int> HandleAsync(TestCreateItemCommand cmd, CancellationToken ct = default)
-        {
-            return Task.FromResult(42);
-        }
-    }
-
-    // QUERY
-    private sealed class TestGetItemQuery : IQuery<string>
-    {
-        public int Id { get; init; }
-    }
-
-    private sealed class TestGetItemHandler : IQueryHandler<TestGetItemQuery, string>
-    {
-        public Task<string> HandleAsync(TestGetItemQuery query, CancellationToken ct = default)
-        {
-            return Task.FromResult($"Item-{query.Id}");
-        }
+        Assert.Contains("No service for type", ex.Message);
     }
 }

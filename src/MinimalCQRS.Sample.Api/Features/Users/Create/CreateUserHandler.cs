@@ -1,7 +1,8 @@
-﻿using System;
+﻿using Microsoft.AspNetCore.Mvc;
+using MinimalCQRS.Commands;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
-using MinimalCQRS.Commands;
 
 namespace MinimalCQRS.Sample.Api.Features.Users.Create;
 
@@ -9,7 +10,7 @@ public sealed class CreateUserHandler : ICommandHandler<CreateUserCommand, int>
 {
     private static int _nextId = 100;
 
-    public Task<int> HandleAsync(CreateUserCommand cmd, CancellationToken ct = default)
+    public Task<int> HandleAsync([FromBody]CreateUserCommand cmd, CancellationToken ct = default)
     {
         int id = _nextId++;
 

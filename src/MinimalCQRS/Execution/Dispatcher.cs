@@ -1,85 +1,132 @@
-﻿using MinimalCQRS.Commands;
+﻿using Microsoft.Extensions.DependencyInjection;
+using MinimalCQRS.Commands;
 using MinimalCQRS.Queries;
+using MinimalCQRS.Validation;
 using System.Reflection;
+
 
 namespace MinimalCQRS.Execution;
 
 public sealed class Dispatcher : IDispatcher
 {
-    private readonly IServiceProvider _services;
+    private readonly IServiceScopeFactory _scopeFactory;
 
-    public Dispatcher(IServiceProvider services)
+    public Dispatcher(IServiceScopeFactory scopeFactory)
     {
-        _services = services ?? throw new ArgumentNullException(nameof(services));
+        _scopeFactory = scopeFactory
+            ?? throw new ArgumentNullException(nameof(scopeFactory));
     }
 
     // ----------------------------------------------------
-    // COMMANDS WITHOUT RESULT (ICommand)
+    // COMMANDS WITHOUT RESULT
     // ----------------------------------------------------
-    public Task SendAsync(ICommand command, CancellationToken ct = default)
+    public async Task SendAsync(ICommand command, CancellationToken ct = default)
     {
         if (command is null)
             throw new ArgumentNullException(nameof(command));
+
+        using var scope = _scopeFactory.CreateScope();
+        var services = scope.ServiceProvider;
+
+        ValidateCommand(command, services);
 
         var commandType = command.GetType();
         var handlerType = typeof(ICommandHandler<>).MakeGenericType(commandType);
 
-        var handler = _services.GetService(handlerType)
-                   ?? throw new InvalidOperationException(
-                        $"No ICommandHandler registered for {commandType.FullName}");
+        var handler = services.GetRequiredService(handlerType);
 
         var method = handlerType.GetMethod("HandleAsync", BindingFlags.Public | BindingFlags.Instance)
                      ?? throw new InvalidOperationException(
-                        $"HandleAsync not found in handler {handlerType.FullName}");
+                         $"HandleAsync not found in handler {handlerType.FullName}");
 
-        return (Task)method.Invoke(handler, new object[] { command, ct })!;
+        var task = (Task)method.Invoke(handler, new object[] { command, ct })!;
+        await task;
     }
 
     // ----------------------------------------------------
-    // COMMANDS WITH RESULT (ICommand<TResult>)
+    // COMMANDS WITH RESULT
     // ----------------------------------------------------
-    public Task<TResult> SendAsync<TResult>(ICommand<TResult> command, CancellationToken ct = default)
+    public async Task<TResult> SendAsync<TResult>(
+        ICommand<TResult> command,
+        CancellationToken ct = default)
     {
         if (command is null)
             throw new ArgumentNullException(nameof(command));
 
-        var commandType = command.GetType();
-        var handlerType = typeof(ICommandHandler<,>).MakeGenericType(commandType, typeof(TResult));
+        using var scope = _scopeFactory.CreateScope();
+        var services = scope.ServiceProvider;
 
-        var handler = _services.GetService(handlerType)
-                   ?? throw new InvalidOperationException(
-                        $"No ICommandHandler<{commandType.FullName}, {typeof(TResult).FullName}> registered");
+        ValidateCommand(command, services);
+
+        var commandType = command.GetType();
+        var handlerType = typeof(ICommandHandler<,>)
+            .MakeGenericType(commandType, typeof(TResult));
+
+        var handler = services.GetRequiredService(handlerType);
 
         var method = handlerType.GetMethod("HandleAsync", BindingFlags.Public | BindingFlags.Instance)
                      ?? throw new InvalidOperationException(
-                        $"HandleAsync not found in handler {handlerType.FullName}");
+                         $"HandleAsync not found in handler {handlerType.FullName}");
 
-        var task = (Task)method.Invoke(handler, new object[] { command, ct })!;
-
-        return (Task<TResult>)task;
+        var task = (Task<TResult>)method.Invoke(handler, new object[] { command, ct })!;
+        return await task;
     }
 
     // ----------------------------------------------------
-    // QUERIES (IQuery<TResult>)
+    // QUERIES (NO VALIDATION)
     // ----------------------------------------------------
-    public Task<TResult> QueryAsync<TResult>(IQuery<TResult> query, CancellationToken ct = default)
+    public async Task<TResult> QueryAsync<TResult>(
+        IQuery<TResult> query,
+        CancellationToken ct = default)
     {
         if (query is null)
             throw new ArgumentNullException(nameof(query));
 
-        var queryType = query.GetType();
-        var handlerType = typeof(IQueryHandler<,>).MakeGenericType(queryType, typeof(TResult));
+        using var scope = _scopeFactory.CreateScope();
+        var services = scope.ServiceProvider;
 
-        var handler = _services.GetService(handlerType)
-                   ?? throw new InvalidOperationException(
-                        $"No IQueryHandler<{queryType.FullName}, {typeof(TResult).FullName}> registered");
+        var queryType = query.GetType();
+        var handlerType = typeof(IQueryHandler<,>)
+            .MakeGenericType(queryType, typeof(TResult));
+
+        var handler = services.GetRequiredService(handlerType);
 
         var method = handlerType.GetMethod("HandleAsync", BindingFlags.Public | BindingFlags.Instance)
                      ?? throw new InvalidOperationException(
-                        $"HandleAsync not found in handler {handlerType.FullName}");
+                         $"HandleAsync not found in handler {handlerType.FullName}");
 
-        var task = (Task)method.Invoke(handler, new object[] { query, ct })!;
+        var task = (Task<TResult>)method.Invoke(handler, new object[] { query, ct })!;
+        return await task;
+    }
 
-        return (Task<TResult>)task;
+    // ----------------------------------------------------
+    // VALIDATION (COMMANDS ONLY)
+    // ----------------------------------------------------
+    private static void ValidateCommand(object command, IServiceProvider services)
+    {
+        var commandType = command.GetType();
+        var validatorType = typeof(ICommandValidator<>).MakeGenericType(commandType);
+        var validateMethod = validatorType.GetMethod("Validate");
+
+        if (validateMethod is null)
+            return;
+
+        var validators = services.GetServices(validatorType).Cast<object>().ToList();
+
+        if (validators.Count == 0)
+            return;
+
+        var errors = new List<string>();
+
+        foreach (var validator in validators)
+        {
+            var result = validateMethod.Invoke(validator, new[] { command });
+
+            if (result is IEnumerable<string> validationErrors)
+                errors.AddRange(validationErrors);
+        }
+
+        if (errors.Count > 0)
+            throw new CommandValidationException(errors);
     }
 }

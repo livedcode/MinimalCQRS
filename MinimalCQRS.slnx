@@ -6,10 +6,10 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/MinimalCQRS.Sample.Api/MinimalCQRS.Sample.Api.csproj" />
-    <Project Path="src/MinimalCQRS.SampleConsole/MinimalCQRS.SampleConsole.csproj" />
     <Project Path="src/MinimalCQRS/MinimalCQRS.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/MinimalCQRS.Sample.Api.Tests/MinimalCQRS.Sample.Api.Tests.csproj" />
     <Project Path="tests/MinimalCQRS.Tests/MinimalCQRS.Tests.csproj" />
   </Folder>
 </Solution>

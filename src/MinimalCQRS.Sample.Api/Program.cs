@@ -1,33 +1,37 @@
-using Microsoft.Extensions.DependencyInjection;
-using MinimalCQRS.Commands;
-using MinimalCQRS.Execution;
-using MinimalCQRS.Queries;
+using MinimalCQRS.DependencyInjection;
+using MinimalCQRS.Sample.Api.Middleware;
+
 // Logs (no return)
 using MinimalCQRS.Sample.Api.Features.Logs.Create;
+
 // Users (with return + query)
 using MinimalCQRS.Sample.Api.Features.Users.Create;
 using MinimalCQRS.Sample.Api.Features.Users.Get;
 
+// Validation services
+using MinimalCQRS.Sample.Api.Validation;
+using MinimalCQRS.Sample.Api.Features;
+
 var builder = WebApplication.CreateBuilder(args);
 var services = builder.Services;
 
-// Dispatcher must be scoped because handlers are scoped
-services.AddScoped<IDispatcher, Dispatcher>();
+// ? Register domain / infrastructure services FIRST
+services.AddScoped<IEmailValidator, RfcEmailValidator>();
 
-// Commands WITHOUT return
-services.AddScoped<ICommandHandler<CreateLogCommand>, CreateLogHandler>();
-
-// Commands WITH return (returning int)
-services.AddScoped<ICommandHandler<CreateUserCommand, int>, CreateUserHandler>();
-
-// Queries
-services.AddScoped<IQueryHandler<GetUserQuery, UserDto>, GetUserHandler>();
+// ? Register MinimalCQRS (handlers, queries, validators)
+builder.Services.AddMinimalCqrs(typeof(ApiFeatureAssemblyMarker).Assembly);
 
 var app = builder.Build();
 
+// Global exception handling
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+
 // Vertical slice endpoints
-app.MapLogEndpoints();
+app.MapLogCreateEndpoints();
 app.MapUserCreateEndpoints();
 app.MapUserGetEndpoints();
 
 app.Run();
+
+// Required for WebApplicationFactory<Program> in integration tests.
+public partial class Program { }

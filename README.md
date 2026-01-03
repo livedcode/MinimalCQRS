@@ -1,266 +1,162 @@
 # MinimalCQRS
 
-A lightweight, dependency-free CQRS library for .NET (net8 / net9 / net10), designed for developers who want:
-- Simple **Commands** and **Queries**
-- Optional **Command<TResult>** return values
-- Reflection-safe, minimal **Dispatcher**
-- Clean **Vertical Slice** architecture
-- Ready-to-use **Console** + **Minimal API** samples
-- Full unit test coverage
-- Zero dependencies (no MediatR, no pipelines)
+A **lightweight, dependency-free CQRS library for .NET**  
+designed for **Web APIs and Vertical Slice architecture**.
 
-Author: **livedcode**  
-License: **MIT**
+MinimalCQRS provides **pure CQRS** without pipelines, behaviors, or framework lock-in.
 
----
+- Targets: **.NET 8 / 9 / 10**
+- Zero third-party dependencies
+- **Strongly-typed dispatcher (no `dynamic`)**
+- Built **Web API–first**
 
-# 📦 Features
-
-### ✔ Commands (with & without return values)
-```csharp
-public sealed class CreateLogCommand : ICommand { }
-public sealed class CreateUserCommand : ICommand<int> { }
-```
-
-### ✔ Queries with typed results
-```csharp
-public sealed class GetUserQuery : IQuery<UserDto> { }
-```
-
-### ✔ Dispatcher
-- `SendAsync(ICommand)`
-- `SendAsync<TResult>(ICommand<TResult>)`
-- `QueryAsync<TResult>(IQuery<TResult>)`
-
-### ✔ Samples included
-- Minimal API (Vertical Slice)
-- Console application
-
-### ✔ Fully unit tested
-Uses **xUnit**
+**Author:** livedcode  
+**License:** MIT  
+**Current Version:** **1.1.0**
 
 ---
 
-# 🧱 Project Structure
+## ✨ Why MinimalCQRS?
 
-```
-MinimalCQRS/
-│
-├── README.md
-├── LICENSE
-├── CHANGELOG.md
-│
-├── src/
-│   ├── MinimalCQRS/
-│   │   ├── Commands/
-│   │   │   ├── ICommand.cs
-│   │   │   ├── ICommandHandler.cs
-│   │   │
-│   │   ├── Queries/
-│   │   │   ├── IQuery.cs
-│   │   │   ├── IQueryHandler.cs
-│   │   │
-│   │   ├── Execution/
-│   │   │   ├── IDispatcher.cs
-│   │   │   └── Dispatcher.cs
-│   │   │
-│   │   └── MinimalCQRS.csproj
-│   │
-│   ├── MinimalCQRS.SampleConsole/
-│   │   ├── Program.cs
-│   │   │
-│   │   ├── Commands/
-│   │   │   ├── NoReturn/
-│   │   │   │   ├── CreateLogCommand.cs
-│   │   │   │   └── CreateLogHandler.cs
-│   │   │   │
-│   │   │   └── WithReturn/
-│   │   │       ├── CreateUserCommand.cs
-│   │   │       └── CreateUserHandler.cs
-│   │   │
-│   │   ├── Models/UserDto.cs
-│   │   ├── Queries/
-│   │   │   ├── GetUserQuery.cs
-│   │   │   └── GetUserHandler.cs
-│   │   │
-│   │   └── MinimalCQRS.SampleConsole.csproj
-│   │
-│   └── MinimalCQRS.Sample.Api/
-│       ├── Program.cs
-│       │
-│       ├── Features/
-│       │   ├── Logs/
-│       │   │   └── Create/
-│       │   │       ├── CreateLogCommand.cs
-│       │   │       ├── CreateLogHandler.cs
-│       │   │       └── Endpoint.cs
-│       │   │
-│       │   └── Users/
-│       │       ├── Create/
-│       │       │   ├── CreateUserCommand.cs
-│       │       │   ├── CreateUserHandler.cs
-│       │       │   └── Endpoint.cs
-│       │       │
-│       │       └── Get/
-│       │           ├── GetUserQuery.cs
-│       │           ├── GetUserHandler.cs
-│       │           ├── UserDto.cs
-│       │           └── Endpoint.cs
-│       │
-│       └── MinimalCQRS.Sample.Api.csproj
-│
-└── tests/
-    └── MinimalCQRS.Tests/
-        ├── DispatcherTests.cs
-        └── MinimalCQRS.Tests.csproj
-```
+MinimalCQRS is for developers who want:
+
+- ✔ Explicit **Commands** and **Queries**
+- ✔ Optional **Command<TResult>** return values
+- ✔ A clear **validation pipeline**
+- ✔ Strong typing throughout
+- ✔ Vertical Slice–friendly design
+- ✔ First-class **ASP.NET Web API** support
+- ✔ Deterministic behavior (no hidden pipelines)
+- ✔ Full unit & integration testability
+- ✔ No MediatR, no magic
 
 ---
 
-# 🚀 How to Use the Library
+## 📦 Core Concepts
 
-## 1️⃣ Register Dispatcher & Handlers (DI)
-
+### ✔ Commands
 ```csharp
-services.AddScoped<IDispatcher, Dispatcher>();
-
-// Command (no return)
-services.AddScoped<ICommandHandler<CreateLogCommand>, CreateLogHandler>();
-
-// Command (with return)
-services.AddScoped<ICommandHandler<CreateUserCommand, int>, CreateUserHandler>();
-
-// Query
-services.AddScoped<IQueryHandler<GetUserQuery, UserDto>, GetUserHandler>();
+public sealed class CreateLogCommand : ICommand;
+public sealed class CreateUserCommand : ICommand<int>;
 ```
+Commands **mutate state**.
+
+### ✔ Queries
+```csharp
+public sealed class GetUserQuery : IQuery<UserDto>;
+```
+Queries **never mutate state** and **never run validation**.
+
+### ✔ Dispatcher (v1.1.0)
+```csharp
+Task SendAsync(ICommand command);
+Task<TResult> SendAsync<TResult>(ICommand<TResult> command);
+Task<TResult> QueryAsync<TResult>(IQuery<TResult> query);
+```
+
+**Guarantees:**
+- Validation always runs **before handlers**
+- **Handlers are NOT invoked if validation fails**
+- All validators are executed and **errors are aggregated**
+- Queries **bypass validation entirely**
+- Each dispatch executes in its **own DI scope**
+- No `dynamic` usage (strong typing only)
 
 ---
 
-# 2️⃣ Using Commands
+## ✔ Validation Pipeline (Commands only)
 
-## 🔹 Command WITHOUT return
-
-### Define command:
 ```csharp
-public sealed class CreateLogCommand : ICommand
+public interface ICommandValidator<TCommand>
 {
-    public string Message { get; init; } = string.Empty;
+    IEnumerable<string> Validate(TCommand command);
 }
 ```
 
-### Handler:
+- Multiple validators per command are supported
+- All validation errors are returned in a single response
+- Validators **never throw** – they return errors
+- Dispatcher throws a single `CommandValidationException`
+
+---
+
+## 🚀 Getting Started (Web API)
+
+### Register MinimalCQRS
+
+Always register CQRS using a **feature assembly marker**:
+
 ```csharp
-public sealed class CreateLogHandler : ICommandHandler<CreateLogCommand>
+public sealed class ApiFeatureAssemblyMarker { }
+```
+
+```csharp
+builder.Services.AddMinimalCqrs(
+    typeof(ApiFeatureAssemblyMarker).Assembly
+);
+```
+
+---
+
+## 🧯 Error Handling
+
+MinimalCQRS does **not** handle HTTP concerns.
+
+Recommended pattern:
+
+```csharp
+catch (CommandValidationException ex)
 {
-    public Task HandleAsync(CreateLogCommand cmd, CancellationToken ct = default)
+    context.Response.StatusCode = 400;
+    await context.Response.WriteAsJsonAsync(new
     {
-        Console.WriteLine($"LOG: {cmd.Message}");
-        return Task.CompletedTask;
-    }
-}
-```
-
-### Execute:
-```csharp
-await dispatcher.SendAsync(new CreateLogCommand { Message = "Hello!" });
-```
-
----
-
-## 🔹 Command WITH return (e.g., UserId)
-
-### Command
-```csharp
-public sealed class CreateUserCommand : ICommand<int>
-{
-    public string Email { get; init; } = string.Empty;
-}
-```
-
-### Handler
-```csharp
-public sealed class CreateUserHandler : ICommandHandler<CreateUserCommand, int>
-{
-    private static int _nextId = 1;
-
-    public Task<int> HandleAsync(CreateUserCommand cmd, CancellationToken ct = default)
-    {
-        return Task.FromResult(_nextId++);
-    }
-}
-```
-
-### Execute
-```csharp
-int id = await dispatcher.SendAsync(new CreateUserCommand { Email = "demo@test.com" });
-```
-
----
-
-# 3️⃣ Using Queries
-
-### Query
-```csharp
-public sealed class GetUserQuery : IQuery<UserDto>
-{
-    public int UserId { get; init; }
-}
-```
-
-### Handler
-```csharp
-public sealed class GetUserHandler : IQueryHandler<GetUserQuery, UserDto>
-{
-    public Task<UserDto> HandleAsync(GetUserQuery query, CancellationToken ct = default)
-    {
-        return Task.FromResult(new UserDto { UserId = query.UserId });
-    }
-}
-```
-
-### Execute
-```csharp
-var user = await dispatcher.QueryAsync(new GetUserQuery { UserId = 10 });
-```
-
----
-
-# 🧪 Unit Tests Included
-
-- Tests for void command  
-- Tests for return command  
-- Tests for query  
-- Tests for dispatcher behavior  
-
-Example:
-
-```csharp
-[Fact]
-public async Task SendAsync_CommandWithReturn_Should_Return_Id()
-{
-    var id = await dispatcher.SendAsync(new CreateUserCommand { Email = "abc@test.com" });
-    Assert.True(id > 0);
+        errors = ex.Errors
+    });
 }
 ```
 
 ---
 
-# 📜 License
+## 🧪 Testing Strategy (v1.1.0)
 
-MIT License — see `LICENSE` file.
+MinimalCQRS is **fully testable without mocks**.
+
+- Dispatcher execution flow
+- Validation aggregation
+- Handler invocation guarantees
+- Missing handler failures
+- Query execution without validation
+- End-to-end API integration tests
 
 ---
 
-# ⭐ Summary
+## 🧠 Design Principles
+
+- MinimalCQRS is **infrastructure-only**
+- No dependency on ASP.NET
+- No dependency on application/domain code
+- Validation belongs to the application layer
+- Commands mutate state, queries do not
+- Fail fast, fail clearly, fail consistently
+
+---
+
+## 📜 License
+
+MIT License — see `LICENSE`.
+
+---
+
+## ⭐ Summary
 
 MinimalCQRS is:
 
-- ✔ Simple  
-- ✔ Fast  
-- ✔ Production-ready  
-- ✔ No 3rd party dependencies  
-- ✔ Perfect for Vertical Slice or Clean Architecture  
-- ✔ Includes samples + tests  
+- ✔ Explicit
+- ✔ Predictable
+- ✔ Strongly typed
+- ✔ Web-API ready
+- ✔ Fully testable
+- ✔ Free of hidden abstractions
 
-A great lightweight alternative to MediatR when you only need **pure CQRS, nothing else**.
-
+A clean alternative to MediatR  
+for teams that want **full control over CQRS**.
